@@ -21,6 +21,16 @@
       systems = precommit.lib.supportedSystems;
 
       inherit (nixpkgs) lib;
+
+      pkgsFor =
+        system:
+        import nixpkgs {
+          inherit system;
+          overlays = [ precommit.overlays.rust ];
+        };
+
+      # The one Rust toolchain: the dev shell and the lint hooks.
+      rustToolchainFor = system: (pkgsFor system).rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
     in
     {
       ##########################################################################
@@ -33,17 +43,10 @@
 
           # ── Feature toggles ─────────────────────────────
           check_rust = true;
-          check_docker = false;
-          check_python = false;
+          rustToolchain = rustToolchainFor system;
 
           # Rust-specific knobs (safe to leave here)
           enableXtask = false;
-
-          # Python-specific knobs (safe to leave here)
-          python = {
-            enableBlack = true;
-            enableFlake8 = true;
-          };
         };
       });
 
@@ -53,26 +56,24 @@
       devShells = lib.genAttrs systems (
         system:
         let
-          pkgs = import nixpkgs { inherit system; };
+          pkgs = pkgsFor system;
           chk = self.checks.${system}.pre-commit;
-          extraDev = chk.passthru.devPackages or [ ];
           corePkgs = chk.enabledPackages or [ ];
         in
         {
           default = pkgs.mkShell {
-            buildInputs =
-              extraDev
-              ++ corePkgs
-              ++ (with pkgs; [
-                pre-commit
-                check-jsonschema
-                codespell
-                typos
-                nixfmt
-                markdownlint-cli2
-              ]);
-
-            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (chk.passthru.libPath or [ ]);
+            buildInputs = [
+              (rustToolchainFor system)
+            ]
+            ++ corePkgs
+            ++ (with pkgs; [
+              pre-commit
+              check-jsonschema
+              codespell
+              typos
+              nixfmt
+              markdownlint-cli2
+            ]);
 
             shellHook = ''
               ${chk.shellHook}
